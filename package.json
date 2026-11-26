@@ -22,6 +22,7 @@
     "train": "node tools/train-model.mjs",
     "test": "node --test test/*.test.mjs",
     "bench": "node eval/benchmark.mjs",
+    "bench:external": "node eval/external-benchmarks.mjs",
     "spell": "node bin/spell.mjs"
   },
   "engines": {
