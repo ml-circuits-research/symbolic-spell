@@ -7,6 +7,7 @@ import { createPrologStrategy } from './strategies/prolog.mjs';
 import { createZ3Strategy } from './strategies/z3.mjs';
 import { createTrainedModelStrategy } from './strategies/trained-model.mjs';
 import { createHybridStrategy } from './strategies/hybrid.mjs';
+import { createPretrainedOnnxStrategy } from './strategies/pretrained-onnx.mjs';
 
 export { damerauLevenshtein, analyzeEdit, phoneticSkeleton, isProductiveMorphology } from './distance.mjs';
 export { buildSpellVocab, loadEnglishResources } from './vocab.mjs';
@@ -23,6 +24,7 @@ const STRATEGY_REGISTRY = new Map([
   ['z3', createZ3Strategy],
   ['trained-model', createTrainedModelStrategy],
   ['hybrid', createHybridStrategy],
+  ['pretrained-onnx', createPretrainedOnnxStrategy],
 ]);
 
 export function registerStrategy(name, factory) {

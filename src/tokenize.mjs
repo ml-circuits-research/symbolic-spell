@@ -144,12 +144,25 @@ export function segmentText(text, vocab) {
         isProtected = true;
       } else if (startsUpper && !atSentenceStart && !shiftHoldTypo) {
         // Mid-sentence TitleCase word: protect unless it is an obvious repeated-letter typo ("Enerrgy"),
-        // a known misspelling ("Febuary"), or a dist-1 typo of a calendar month/weekday ("Marhc", "Janruary", "Juni")!
+        // a known misspelling ("Febuary"), a dist-1 calendar typo ("Marhc"), or a spacebar-slip glued word ("Terryvis" -> "Terry is")!
         const d1Hits = !vocab?.isKnownOrExact(lower) ? (vocab?.lookup(lower, { maxDist: 1, includePhonetic: false }) ?? []) : [];
         const hasObviousDouble = /([a-z])\1/i.test(raw) && d1Hits.some((h) => h.kind === 'doubled' && h.freq >= 500);
         const isCalendarTypo = d1Hits.some((h) => CALENDAR_PROPER_WORDS.has(h.word));
         const isKnownMisspelling = vocab?.misspellingMap?.has(lower);
-        if (!hasObviousDouble && !isCalendarTypo && !isKnownMisspelling) {
+        let isSpacebarGluedProper = false;
+        if (vocab && !vocab.isKnownOrExact(lower) && lower.length >= 6 && /^[a-z]+$/.test(lower)) {
+          for (let k = 3; k <= lower.length - 2; k++) {
+            if ('vbnmc'.includes(lower[k])) {
+              const lp = lower.slice(0, k);
+              const rp = lower.slice(k + 1);
+              if (vocab.isKnownOrExact(lp) && vocab.isHighFreq(rp)) {
+                isSpacebarGluedProper = true;
+                break;
+              }
+            }
+          }
+        }
+        if (!hasObviousDouble && !isCalendarTypo && !isKnownMisspelling && !isSpacebarGluedProper) {
           isProtected = true;
         }
       } else if (vocab && !vocab.hasWord(lower) && vocab.isKnownOrExact(lower)) {
@@ -200,13 +213,16 @@ export function segmentText(text, vocab) {
     pos = matched.end;
 
     if (matched.kind === 'punct' && SENTENCE_END_PUNCT.has(raw)) {
-      atSentenceStart = true;
+      if (raw !== '.' || pos >= src.length || /\s/.test(src[pos])) {
+        atSentenceStart = true;
+      }
     } else if (isWord || matched.kind === 'quote' || matched.kind === 'number' || matched.kind === 'code') {
       atSentenceStart = false;
     }
   }
 
-  // Second pass: protect sentence-initial FirstName when immediately followed by a capitalized LastName ("Zack Crockett")
+  // Second pass: protect sentence-initial FirstName when immediately followed by a capitalized LastName ("Zack Crockett"),
+  // unless the OOV token cleanly splits into two common dictionary words ("Seeclient Help" -> "See client Help")!
   for (let i = 0; i + 1 < segments.length; i++) {
     const cur = segments[i];
     const nxt = segments[i + 1];
@@ -222,9 +238,22 @@ export function segmentText(text, vocab) {
       /^[A-Z][a-z]{2,}$/.test(nxt.text) &&
       !vocab?.misspellingMap?.has(cur.lower)
     ) {
-      cur.protected = true;
-      cur.isOov = false;
-      cur.capitalize = false;
+      let splitsIntoCommonWords = false;
+      if (vocab && cur.lower.length >= 5) {
+        for (let k = 2; k <= cur.lower.length - 3; k++) {
+          const lp = cur.lower.slice(0, k);
+          const rp = cur.lower.slice(k);
+          if (vocab.hasWord(lp) && vocab.hasWord(rp) && (vocab.getFrequency(lp) >= 1000 || vocab.getFrequency(rp) >= 1000)) {
+            splitsIntoCommonWords = true;
+            break;
+          }
+        }
+      }
+      if (!splitsIntoCommonWords) {
+        cur.protected = true;
+        cur.isOov = false;
+        cur.capitalize = false;
+      }
     }
   }
 

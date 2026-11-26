@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { createSpellChecker, listStrategies, loadSpellDatasetCsv } from '../src/index.mjs';
+import { DEFAULT_ONNX_MODEL, isOnnxRuntimeAvailable } from '../src/strategies/pretrained-onnx.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -143,9 +144,20 @@ async function evaluateDatasetWithWorkers(strategy, rows, numWorkers) {
 }
 
 const args = process.argv.slice(2);
-const filterStrategies = args.includes('--strategies')
+const onnxAvailable = isOnnxRuntimeAvailable();
+const requestedStrategies = args.includes('--strategies')
   ? args[args.indexOf('--strategies') + 1].split(',')
   : listStrategies();
+const filterStrategies = requestedStrategies.filter((s) => {
+  if (s === 'pretrained-onnx' && !onnxAvailable && !args.includes('--strategies')) return false;
+  return true;
+});
+const onnxAll = args.includes('--onnx-all');
+const onnxPerDs = onnxAll
+  ? Infinity
+  : args.includes('--onnx-per-ds')
+    ? Math.max(5, Number(args[args.indexOf('--onnx-per-ds') + 1]))
+    : 20;
 const filterDatasets = args.includes('--datasets')
   ? args[args.indexOf('--datasets') + 1].split(',')
   : readdirSync(DATASET_DIR).filter((f) => f.endsWith('.csv')).sort();
@@ -202,18 +214,22 @@ for (const stratName of filterStrategies) {
 
   try {
     for (const ds of datasets) {
+      const dsRows = stratName === 'pretrained-onnx' ? ds.rows.slice(0, onnxPerDs) : ds.rows;
       let stats;
-      if (stratName === 'z3' && ds.rows.length >= 150) {
-        stats = await evaluateDatasetWithWorkers(stratName, ds.rows, z3Workers);
+      if (stratName === 'z3' && dsRows.length >= 150) {
+        stats = await evaluateDatasetWithWorkers(stratName, dsRows, z3Workers);
       } else {
         let exact = 0;
         let top3 = 0;
         let cleanTotal = 0;
         let cleanKept = 0;
         let sumMs = 0;
-        for (const row of ds.rows) {
+        let headExact = 0;
+        const headLimit = Math.min(dsRows.length, onnxPerDs);
+        for (let rIdx = 0; rIdx < dsRows.length; rIdx++) {
+          const row = dsRows[rIdx];
           const t0 = performance.now();
-          const res = await checker.check(row.mistake, { topK: 3 });
+          const res = await checker.check(row.mistake, { topK: stratName === 'pretrained-onnx' ? 1 : 3 });
           const dt = Number.isFinite(res.elapsedMs) ? res.elapsedMs : performance.now() - t0;
           sumMs += dt;
           const pred = res.cleanText;
@@ -221,13 +237,14 @@ for (const stratName of filterStrategies) {
           const ok1 = isMatch(pred, row.correct);
           const ok3 = ok1 || alts.some((a) => isMatch(a, row.correct));
           if (ok1) exact++;
+          if (ok1 && rIdx < headLimit) headExact++;
           if (ok3) top3++;
           if (row.isClean) {
             cleanTotal++;
             if (pred === row.correct) cleanKept++;
           }
         }
-        stats = { count: ds.rows.length, exact, top3, cleanTotal, cleanKept, sumMs };
+        stats = { count: dsRows.length, exact, headExact, headLimit, top3, cleanTotal, cleanKept, sumMs };
       }
 
       grandTotal += stats.count;
@@ -241,6 +258,8 @@ for (const stratName of filterStrategies) {
       report.strategies[stratName].byDataset[ds.name] = {
         poolSize: ds.poolSize,
         sampledRows: stats.count,
+        headExact: stats.headExact ?? null,
+        headLimit: stats.headLimit ?? null,
         exactPct: Number(((100 * stats.exact) / stats.count).toFixed(2)),
         top3Pct: Number(((100 * stats.top3) / stats.count).toFixed(2)),
         cleanKeptPct: stats.cleanTotal ? Number(((100 * stats.cleanKept) / stats.cleanTotal).toFixed(2)) : null,
@@ -286,9 +305,31 @@ console.log('| Strategie | Exact Match (%) | Top-3 (%) | Medie (ms/ex) | Viteza 
 console.log('|---|---:|---:|---:|---:|');
 for (const stratName of filterStrategies) {
   const o = report.strategies[stratName].overall;
+  const label = o.sampledRows < totalSampled ? `${stratName} (${o.sampledRows} ex*)` : stratName;
   console.log(
-    `| **${stratName}** | **${o.exactPct.toFixed(1)}%** | ${o.top3Pct.toFixed(1)}% | ${o.meanMs.toFixed(2)} ms | **${o.examplesPerSec.toLocaleString('en-US')} ex/s** |`,
+    `| **${label}** | **${o.exactPct.toFixed(1)}%** | ${o.top3Pct.toFixed(1)}% | ${o.meanMs.toFixed(2)} ms | **${o.examplesPerSec.toLocaleString('en-US')} ex/s** |`,
   );
+}
+
+if (report.strategies['pretrained-onnx'] && report.strategies.hybrid) {
+  let hybHead = 0;
+  let hybDenom = 0;
+  for (const ds of datasets) {
+    const b = report.strategies.hybrid.byDataset[ds.name];
+    if (b?.headLimit) {
+      hybHead += b.headExact;
+      hybDenom += b.headLimit;
+    }
+  }
+  const oOnnx = report.strategies['pretrained-onnx'].overall;
+  const oHyb = report.strategies.hybrid.overall;
+  if (hybDenom > 0 && oOnnx.sampledRows < totalSampled) {
+    console.log(
+      `\n*Comparatie 1-la-1 pe acelasi sub-esantion stratificat de ${hybDenom} ex: ` +
+      `hybrid=${((100 * hybHead) / hybDenom).toFixed(1)}% (${oHyb.meanMs.toFixed(2)} ms/ex) vs ` +
+      `pretrained-onnx=${oOnnx.exactPct.toFixed(1)}% (${oOnnx.meanMs.toFixed(1)} ms/ex)`,
+    );
+  }
 }
 
 if (report.strategies.hybrid || filterStrategies.length >= 1) {
@@ -307,7 +348,7 @@ if (report.strategies.hybrid || filterStrategies.length >= 1) {
 }
 console.log('');
 
-// Legend: what each strategy is and which ones contain a TRAINED model
+// Legend: what each strategy is and which ones use a TRAINED or PRETRAINED model
 const modelPath = join(ROOT, 'models', 'char-ctx-reranker.json');
 let modelInfo = 'model lipsa (ruleaza: npm run train)';
 if (existsSync(modelPath)) {
@@ -317,15 +358,20 @@ if (existsSync(modelPath)) {
     `pe ${m.trainedOn ?? 'dataset/train/*.csv'} (${m.trainGroups ?? '?'} grupuri train / ${m.valGroups ?? '?'} validare, acuratete validare ${m.valAcc ? (m.valAcc * 100).toFixed(1) + '%' : '?'})`;
 }
 console.log('### Legenda strategii');
-console.log('Niciun model pre-antrenat (ByT5/BERT/etc.) si niciun fine-tuning. Un singur model antrenat de noi: models/char-ctx-reranker.json.');
-console.log('| Strategie | Ce este | Model antrenat? |');
+console.log('Un singur model mic antrenat de noi (models/char-ctx-reranker.json) + optional un model Transformer pre-antrenat extern (pretrained-onnx).');
+console.log('| Strategie | Ce este | Model antrenat / pre-antrenat? |');
 console.log('|---|---|---|');
 console.log('| naive | Norvig clasic: distanta de editare + frecventa cuvintelor, cuvant cu cuvant | NU (doar dictionar + frecvente) |');
-console.log('| world-symspell | Retea de candidati (edit/split/merge/spatiu mutat) + vocabular din sop-knowledge-worlds + bigrame | NU (reguli + statistici) |');
+console.log('| world-symspell | Retea de candidati (edit/split/merge/spatiu mutat/[) + sop-knowledge-worlds + bigrame | NU (reguli + statistici) |');
 console.log('| prolog | Aceeasi idee, generare candidati in SWI-Prolog | NU |');
 console.log('| z3 | Alegerea combinatiei optime de corecturi cu solverul Z3 (MaxSMT) | NU |');
-console.log(`| trained-model | Candidatii din world-symspell, ordonati DOAR de modelul antrenat | DA: ${modelInfo} |`);
-console.log('| hybrid | Scor combinat: 45% costuri simbolice + 55% modelul antrenat (acelasi model) | DA (acelasi model) |');
+console.log(`| trained-model | Candidatii din world-symspell, ordonati DOAR de modelul nostru antrenat | DA (antrenat de la zero): ${modelInfo} |`);
+console.log('| hybrid | Scor combinat: 45% costuri simbolice + 55% modelul nostru antrenat (acelasi model) | DA (acelasi model antrenat de noi) |');
+if (filterStrategies.includes('pretrained-onnx')) {
+  console.log(`| pretrained-onnx | Transformer Seq2Seq ONNX INT8 local (${DEFAULT_ONNX_MODEL}) | DA (PRE-ANTRENAT extern, FARA fine-tuning) |`);
+} else {
+  console.log(`| pretrained-onnx | (Optional, neinstalat) Transformer ONNX (${DEFAULT_ONNX_MODEL}) — instaleaza cu \`npm run setup-onnx\` | DA (PRE-ANTRENAT extern, FARA fine-tuning) |`);
+}
 console.log('Evaluarea se face DOAR pe dataset/eval/ (0% suprapunere cu dataset/train/).\n');
 
 if (jsonOut) {

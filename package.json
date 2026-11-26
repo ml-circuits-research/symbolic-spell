@@ -17,6 +17,7 @@
   },
   "scripts": {
     "setup": "bash tools/setup",
+    "setup-onnx": "bash tools/setup-onnx",
     "fetch-datasets": "node tools/fetch-datasets.mjs",
     "train": "node tools/train-model.mjs",
     "test": "node --test test/*.test.mjs",

@@ -55,7 +55,7 @@ test('all CSV datasets in dataset/train/ and dataset/eval/ parse cleanly with 0%
 test('custom pluggable strategies can be registered dynamically', async () => {
   assert.deepEqual(
     listStrategies().sort(),
-    ['hybrid', 'naive', 'prolog', 'trained-model', 'world-symspell', 'z3'],
+    ['hybrid', 'naive', 'pretrained-onnx', 'prolog', 'trained-model', 'world-symspell', 'z3'],
   );
   registerStrategy('echo-custom', async () => ({
     name: 'echo-custom',
@@ -96,6 +96,13 @@ test('hybrid & world-symspell strategies solve all 6 pipeline noise types + Hard
       ['The delegation is to vist a metal works.', 'The delegation is to visit a metal works.'],
       ['Thanks for keeping your eyes out ther on our stuff!', 'Thanks for keeping your eyes out there on our stuff!'],
       ['They are concerned about the intercompany matchup downfield.', 'They are concerned about the intercompany matchup downfield.'],
+      ['We need to bring themalong slowly.', 'We need to bring them along slowly.'],
+      ['Seeclient Help for more information.', 'See client Help for more information.'],
+      ['Never mi d, I already deleted it.', 'Never mind, I already deleted it.'],
+      ['The auction this yearvis hosted by EGS.', 'The auction this year is hosted by EGS.'],
+      ['Samantha would needaround-the-clock care.', 'Samantha would need around-the-clock care.'],
+      ['Mr.Rao, go to Washington.', 'Mr.Rao, go to Washington.'],
+      ['Our politicians are rising to he occasion.', 'Our politicians are rising to the occasion.'],
       ['How many fishs are there?', 'How many fish are there?'],
       ['stop setting babys to face', 'stop setting babies to face'],
       // Hard Entity & Productive Morphology Shields (must stay 100% untouched!)
@@ -182,4 +189,21 @@ test('CLI supports both single-utterance --json and --batch JSONL pipeline mode'
   const lines = batch.stdout.trim().split('\n').map((l) => JSON.parse(l));
   assert.equal(lines[0].text, 'a small tree');
   assert.equal(lines[1].text, 'bar chart');
+});
+
+test('optional pretrained-onnx strategy runs real seq2seq inference when installed', async (t) => {
+  const { isOnnxRuntimeAvailable } = await import('../src/strategies/pretrained-onnx.mjs');
+  if (!isOnnxRuntimeAvailable()) {
+    t.skip('Optional ONNX runtime not installed (run npm run setup-onnx)');
+    return;
+  }
+  const checker = await createSpellChecker({ strategy: 'pretrained-onnx' });
+  try {
+    const res = await checker.check('We need to bring themalong slowly.');
+    assert.equal(res.ok, true);
+    assert.equal(res.strategy, 'pretrained-onnx');
+    assert.equal(res.cleanText, 'We need to bring them along slowly.');
+  } finally {
+    await checker.close();
+  }
 });

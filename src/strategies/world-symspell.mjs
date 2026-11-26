@@ -92,40 +92,45 @@ export function generateCandidateEdges(segments, vocab, { allowRealWord = true, 
         editInfo: { dist: seg.shiftHoldTypo ? 1 : 0, kind: 'exact', freq: vocab.getFrequency(seg.lower), isDomain: vocab.isDomainWord(seg.lower) },
       });
 
-      // Ultra-rare 3-4 letter dictionary words that are actually two glued function words (e.g. "ina long time" -> "in a long time")
+      // Ultra-rare 3-4 letter dictionary words that are actually two glued function words
+      // (e.g. "ina long time" -> "in a long time", "money tome soon" -> "money to me soon")
       if (
         seg.text === seg.lower &&
         (seg.lower.length === 3 || seg.lower.length === 4) &&
-        !vocab.isDomainWord(seg.lower) &&
-        vocab.getFrequency(seg.lower) < 1200 &&
+        !vocab.isHighFreq(seg.lower) &&
+        vocab.getFrequency(seg.lower) < 1500 &&
         (vocab.context?.wordCounts?.[seg.lower] ?? 0) <= 2
       ) {
-        for (let k = 1; k < seg.lower.length; k++) {
-          const lp = seg.lower.slice(0, k);
-          const rp = seg.lower.slice(k);
-          if (VALID_SHORT_ENGLISH_WORDS.has(lp) && VALID_SHORT_ENGLISH_WORDS.has(rp)) {
-            const pairBg = vocab.getBigramCount(lp, rp);
-            const rCtx = rw ? vocab.getBigramCount(rp, rw) : 0;
-            const lCtx = lw ? vocab.getBigramCount(lw, lp) : 0;
-            if (pairBg >= 5 || (lCtx + rCtx) >= 8) {
-              edgesFrom[i].push({
-                startSeg: i,
-                endSeg: i,
-                words: [lp, rp],
-                lowerWords: [lp, rp],
-                op: 'split',
-                cost: Math.max(-1.2, 1.2 - Math.log1p(pairBg + lCtx + rCtx) * 0.45),
-                editInfo: { dist: 1, kind: 'split', pairBg, freq: Math.min(vocab.getFrequency(lp), vocab.getFrequency(rp)) },
-              });
+        const origL = lw ? vocab.getBigramCount(lw, seg.lower) : 0;
+        const origR = rw ? vocab.getBigramCount(seg.lower, rw) : 0;
+        if (origL === 0 && origR === 0) {
+          for (let k = 1; k < seg.lower.length; k++) {
+            const lp = seg.lower.slice(0, k);
+            const rp = seg.lower.slice(k);
+            if (VALID_SHORT_ENGLISH_WORDS.has(lp) && VALID_SHORT_ENGLISH_WORDS.has(rp)) {
+              const pairBg = vocab.getBigramCount(lp, rp);
+              const rCtx = rw ? vocab.getBigramCount(rp, rw) : 0;
+              const lCtx = lw ? vocab.getBigramCount(lw, lp) : 0;
+              if ((pairBg >= 5 && (lCtx + rCtx) >= 5) || pairBg >= 40) {
+                edgesFrom[i].push({
+                  startSeg: i,
+                  endSeg: i,
+                  words: [lp, rp],
+                  lowerWords: [lp, rp],
+                  op: 'split',
+                  cost: Math.max(-1.4, 1.0 - Math.log1p(pairBg + lCtx + rCtx) * 0.45),
+                  editInfo: { dist: 1, kind: 'split', pairBg, freq: Math.min(vocab.getFrequency(lp), vocab.getFrequency(rp)) },
+                });
+              }
             }
           }
         }
       }
 
       // Contextual real-word typo check:
-      //  (a) Classic 2-sided phrase check ("move the block too the left" -> "to", "Please dray the red rectangle" -> "draw")
-      //  (b) Ultra-rare scrabble/foreign lookalike check ("the prat" -> "the part", "scale loog" -> "scale log", "a cae head" -> "a cape head")
-      if (allowRealWord && vocab.context && (lw || rw) && seg.text === seg.lower && seg.lower.length >= 3 && /^[a-z]+$/.test(seg.lower)) {
+      //  (a) Classic 2-sided phrase check ("move the block too the left" -> "to", "rising to he occasion" -> "the")
+      //  (b) Ultra-rare scrabble/foreign lookalike check ("the prat" -> "the part", "scale loog" -> "scale log")
+      if (allowRealWord && vocab.context && (lw || rw) && seg.text === seg.lower && seg.lower.length >= 2 && /^[a-z]+$/.test(seg.lower)) {
         const origTri = (lw && rw) ? vocab.getTrigramCount(lw, seg.lower, rw) : 0;
         const origLeft = lw ? vocab.getBigramCount(lw, seg.lower) : 0;
         const origRight = rw ? vocab.getBigramCount(seg.lower, rw) : 0;
@@ -145,10 +150,13 @@ export function generateCandidateEdges(segments, vocab, { allowRealWord = true, 
             const editMult = (h.kind === 'transpose' || h.kind === 'doubled' || h.kind === 'undoubled') ? 2.0 : 1.0;
             const rwScore = altEv * editMult;
             const threshold = 15 * (origEv + 1) * (1 + Math.sqrt(origWordCnt / 12));
-            const passesTwoSided = Boolean(lw && rw && rwScore >= threshold);
+            const passesTwoSided = seg.lower.length >= 3
+              ? Boolean(lw && rw && rwScore >= threshold)
+              : Boolean(lw && rw && origRight === 0 && altLeft >= 200 && altRight >= 10 && h.word === 'the');
 
             const rwProtected = i + 1 < n && segments[i + 1].protected;
             const isUltraRareScrabbleTypo =
+              seg.lower.length >= 3 &&
               !vocab.isDomainWord(seg.lower) &&
               origWordCnt <= 4 &&
               origFreq < 600 &&
@@ -233,7 +241,7 @@ export function generateCandidateEdges(segments, vocab, { allowRealWord = true, 
           else if (h.kind === 'ins' || h.kind === 'del') baseCost = 5.5;
           else baseCost = q.length <= 3 ? 7.8 : 6.4;
         } else {
-          baseCost = h.sameSkeleton ? 7.4 : 9.4;
+          baseCost = h.sameSkeleton ? 8.2 : 10.2;
           if (!h.sameFirst) baseCost += h.sameSkeleton ? 1.2 : 2.2;
         }
 
@@ -276,84 +284,121 @@ export function generateCandidateEdges(segments, vocab, { allowRealWord = true, 
       }
     }
 
-    // 1-token SPLIT (1 -> 2 words), including 3-char glued short words like "ina" / "ona" / "toa"
-    if (q.length >= 3 && /^[a-z]+$/.test(q)) {
-      const seenSplits = new Set();
-      for (let k = 1; k < q.length; k++) {
-        const left = q.slice(0, k);
-        const right = q.slice(k);
-
-        if (isValidSplitPiece(left, vocab) && isValidSplitPiece(right, vocab)) {
-          const key = `${left}\0${right}`;
-          if (!seenSplits.has(key)) {
-            seenSplits.add(key);
-            const pairBg = vocab.getBigramCount(left, right);
-            const hasHf = vocab.isHighFreq(left) || vocab.isHighFreq(right);
-            const bothDomainOrCommon =
-              (vocab.isDomainWord(left) || vocab.getFrequency(left) >= 800) &&
-              (vocab.isDomainWord(right) || vocab.getFrequency(right) >= 800);
-            if (pairBg === 0 && !hasHf && !bothDomainOrCommon) continue;
-
-            const leftCtx = lw ? vocab.getBigramCount(lw, left) : 0;
-            const rightCtx = rw ? vocab.getBigramCount(right, rw) : 0;
-            const fLeft = Math.log10(vocab.getFrequency(left) + 10);
-            const fRight = Math.log10(vocab.getFrequency(right) + 10);
-            const domCount = (vocab.isDomainWord(left) ? 1 : 0) + (vocab.isDomainWord(right) ? 1 : 0);
-            const isCapPronounI = left === 'i' && /^I[a-z]{2,}$/.test(seg.text);
-            let splitCost = pairBg > 0 ? 5.0 : hasHf ? 6.2 : 7.2;
-            if (isCapPronounI) splitCost -= 1.8;
-            splitCost -= Math.min(2.6, (fLeft + fRight - 2.0) * 0.34 + domCount * 0.28);
-            splitCost -= Math.min(2.8, Math.log1p(pairBg) * 0.52 + Math.log1p(leftCtx + rightCtx) * 0.35);
-
+    // Hyphenated glued-prefix split ("needaround-the-clock" -> "need around-the-clock")
+    if (q.includes('-') && q.length >= 6) {
+      const dashIdx = q.indexOf('-');
+      const head = q.slice(0, dashIdx);
+      const tail = q.slice(dashIdx);
+      const tailParts = tail.slice(1).split('-').filter(Boolean);
+      if (head.length >= 5 && /^[a-z]+$/.test(head) && tailParts.length >= 1 && tailParts.every((p) => vocab.hasWord(p))) {
+        for (let k = 2; k <= head.length - 3; k++) {
+          const left = head.slice(0, k);
+          const right = head.slice(k);
+          if (isValidSplitPiece(left, vocab) && isValidSplitPiece(right, vocab)) {
             edgesFrom[i].push({
               startSeg: i,
               endSeg: i,
-              words: [seg.capitalize ? preserveCase(seg.text, left) : left, right],
-              lowerWords: [left, right],
+              words: [seg.capitalize ? preserveCase(seg.text, left) : left, `${right}${tail}`],
+              lowerWords: [left, `${right}${tail}`],
               op: 'split',
-              cost: Math.max(0.5, splitCost),
-              editInfo: { dist: 1, kind: 'split', pairBg, freq: Math.min(vocab.getFrequency(left), vocab.getFrequency(right)) },
+              cost: 2.2,
+              editInfo: { dist: 1, kind: 'split', pairBg: vocab.getBigramCount(left, right), freq: Math.min(vocab.getFrequency(left), vocab.getFrequency(right)) },
             });
           }
         }
+      }
+    }
 
-        // Spacebar-neighbor key (`c, v, b, n, m` right above Spacebar) hit instead of Space ("againstbthe" -> "against the", "Ibsent" -> "I sent")
-        const midCh = q[k];
-        if ((midCh === 'b' || midCh === 'v' || midCh === 'n' || midCh === 'm' || midCh === 'c') && k + 1 < q.length) {
+    // 1-token SPLIT (1 -> 2 words), including 3-char glued short words ("ina"), spacebar slips ("yearvis", "Terryvis"), and split_edit ("onte")
+    if (q.length >= 3 && /^[a-z]+$/.test(q)) {
+      const seenSplits = new Set();
+      let hasExactSplit = false;
+
+      // Pass 1: Exact 0-edit splits ("themalong" -> "them along", "onthe" -> "on the", "Seeclient" -> "See client")
+      for (let k = 1; k < q.length; k++) {
+        const left = q.slice(0, k);
+        const right = q.slice(k);
+        if (!isValidSplitPiece(left, vocab) || !isValidSplitPiece(right, vocab)) continue;
+        const key = `${left}\0${right}`;
+        if (seenSplits.has(key)) continue;
+        seenSplits.add(key);
+
+        const pairBg = vocab.getBigramCount(left, right);
+        const hasHf = vocab.isHighFreq(left) || vocab.isHighFreq(right);
+        const bothDomainOrCommon =
+          (vocab.isDomainWord(left) || vocab.getFrequency(left) >= 600) &&
+          (vocab.isDomainWord(right) || vocab.getFrequency(right) >= 600);
+        if (pairBg === 0 && !hasHf && !bothDomainOrCommon) continue;
+
+        hasExactSplit = true;
+        const leftCtx = lw ? vocab.getBigramCount(lw, left) : 0;
+        const rightCtx = rw ? vocab.getBigramCount(right, rw) : 0;
+        const fLeft = Math.log10(vocab.getFrequency(left) + 10);
+        const fRight = Math.log10(vocab.getFrequency(right) + 10);
+        const domCount = (vocab.isDomainWord(left) ? 1 : 0) + (vocab.isDomainWord(right) ? 1 : 0);
+        const isCapPronounI = left === 'i' && /^I[a-z]{2,}$/.test(seg.text);
+        let splitCost = pairBg > 0 ? 4.4 : hasHf ? 5.2 : 6.4;
+        if (isCapPronounI) splitCost -= 1.8;
+        splitCost -= Math.min(2.6, (fLeft + fRight - 2.0) * 0.34 + domCount * 0.28);
+        splitCost -= Math.min(2.8, Math.log1p(pairBg) * 0.52 + Math.log1p(leftCtx + rightCtx) * 0.35);
+
+        edgesFrom[i].push({
+          startSeg: i,
+          endSeg: i,
+          words: [seg.capitalize ? preserveCase(seg.text, left) : left, right],
+          lowerWords: [left, right],
+          op: 'split',
+          cost: Math.max(0.5, splitCost),
+          editInfo: { dist: 1, kind: 'split', pairBg, freq: Math.min(vocab.getFrequency(left), vocab.getFrequency(right)) },
+        });
+      }
+
+      // Pass 2: Spacebar-neighbor key (`c, v, b, n, m` struck instead of Space: "yearvis" -> "year is", "Terryvis" -> "Terry is")
+      if (q.length >= 4 && !hasExactSplit) {
+        for (let k = 1; k < q.length - 1; k++) {
+          const midCh = q[k];
+          if (midCh !== 'b' && midCh !== 'v' && midCh !== 'n' && midCh !== 'm' && midCh !== 'c') continue;
+          const left = q.slice(0, k);
           const spRight = q.slice(k + 1);
           const capI = left === 'i' && /^I[cvbnm][a-z]{2,}$/.test(seg.text);
-          if ((capI || left.length >= 2) && spRight.length >= 2 && isValidSplitPiece(left, vocab) && isValidSplitPiece(spRight, vocab)) {
-            const pairBg = vocab.getBigramCount(left, spRight);
-            const bothStrong = (vocab.isHighFreq(left) && vocab.isHighFreq(spRight)) || (vocab.getFrequency(left) >= 2000 && vocab.getFrequency(spRight) >= 2000);
-            if (capI || pairBg >= 3 || bothStrong) {
-              const skKey = `${left}\0${spRight}`;
-              if (!seenSplits.has(skKey)) {
-                seenSplits.add(skKey);
-                const leftCtx = lw ? vocab.getBigramCount(lw, left) : 0;
-                const rightCtx = rw ? vocab.getBigramCount(spRight, rw) : 0;
-                const skCost = Math.max(
-                  0.8,
-                  (capI ? 2.6 : 3.9) - Math.min(2.6, Math.log1p(pairBg) * 0.52 + Math.log1p(leftCtx + rightCtx) * 0.35),
-                );
-                edgesFrom[i].push({
-                  startSeg: i,
-                  endSeg: i,
-                  words: [seg.capitalize ? preserveCase(seg.text, left) : left, spRight],
-                  lowerWords: [left, spRight],
-                  op: 'split',
-                  cost: skCost,
-                  editInfo: { dist: 1, kind: 'split_spacekey', keyAdj: true, pairBg, freq: Math.min(vocab.getFrequency(left), vocab.getFrequency(spRight)) },
-                });
-              }
-            }
+          const leftOk = isValidSplitPiece(left, vocab) || (seg.capitalize && vocab.isKnownOrExact(left));
+          if (!(capI || left.length >= 2) || spRight.length < 2 || !leftOk || !isValidSplitPiece(spRight, vocab)) continue;
+
+          const pairBg = vocab.getBigramCount(left, spRight);
+          const bothStrong = (vocab.isHighFreq(left) && vocab.isHighFreq(spRight)) || (vocab.getFrequency(left) >= 2000 && vocab.getFrequency(spRight) >= 2000);
+          if (!capI && pairBg < 3 && !bothStrong && !hasExactSplit) {
+            if (!vocab.isHighFreq(left) && !vocab.isHighFreq(spRight)) continue;
           }
-        }
+          if (!capI && pairBg === 0 && !vocab.isHighFreq(left) && !vocab.isHighFreq(spRight)) continue;
 
-        if (isValidSplitPiece(left, vocab) && isValidSplitPiece(right, vocab)) {
-          continue;
-        }
+          const skKey = `${left}\0${spRight}`;
+          if (seenSplits.has(skKey)) continue;
+          seenSplits.add(skKey);
 
-        // Split + 1 char edit when anchor half is a short high-frequency grammar/command word (e.g. "onte" -> "on the")
+          const leftCtx = lw ? vocab.getBigramCount(lw, left) : 0;
+          const rightCtx = rw ? vocab.getBigramCount(spRight, rw) : 0;
+          let skCost = Math.max(
+            0.8,
+            (capI ? 2.6 : 4.2) - Math.min(2.6, Math.log1p(pairBg) * 0.52 + Math.log1p(leftCtx + rightCtx) * 0.35),
+          );
+          if (hasExactSplit) skCost += 1.4;
+          edgesFrom[i].push({
+            startSeg: i,
+            endSeg: i,
+            words: [seg.capitalize ? preserveCase(seg.text, left) : left, spRight],
+            lowerWords: [left, spRight],
+            op: 'split',
+            cost: skCost,
+            editInfo: { dist: 1, kind: 'split_spacekey', keyAdj: true, pairBg, freq: Math.min(vocab.getFrequency(left), vocab.getFrequency(spRight)) },
+          });
+        }
+      }
+
+      // Pass 3: Split + 1 char edit ("onte" -> "on the"), penalized when an exact 0-edit split exists ("themalong" -> "them along")
+      const splitEditExtra = hasExactSplit ? 2.4 : 0;
+      for (let k = 1; k < q.length; k++) {
+        const left = q.slice(0, k);
+        const right = q.slice(k);
         if (left.length <= 4 && vocab.isHighFreq(left) && right.length >= 2 && right.length <= 5) {
           for (const rh of vocab.lookup(right, { maxDist: 1, includePhonetic: false }).slice(0, 4)) {
             if (!rh.isHighFreq && rh.word.length < 4) continue;
@@ -366,8 +411,8 @@ export function generateCandidateEdges(segments, vocab, { allowRealWord = true, 
             const leftCtx = lw ? vocab.getBigramCount(lw, left) : 0;
             const rightCtx = rw ? vocab.getBigramCount(rh.word, rw) : 0;
             const cost = Math.max(
-              1.8,
-              (rh.isHighFreq ? 5.6 : 7.8) - Math.min(3.4, Math.log1p(pairBg) * 0.52 + Math.log1p(leftCtx + rightCtx) * 0.45),
+              2.0 + splitEditExtra,
+              (rh.isHighFreq ? 5.6 : 7.8) + splitEditExtra - Math.min(3.4, Math.log1p(pairBg) * 0.52 + Math.log1p(leftCtx + rightCtx) * 0.45),
             );
             edgesFrom[i].push({
               startSeg: i,
@@ -391,8 +436,8 @@ export function generateCandidateEdges(segments, vocab, { allowRealWord = true, 
             const leftCtx = lw ? vocab.getBigramCount(lw, lh.word) : 0;
             const rightCtx = rw ? vocab.getBigramCount(right, rw) : 0;
             const cost = Math.max(
-              1.8,
-              (lh.isHighFreq ? 5.6 : 7.8) - Math.min(3.4, Math.log1p(pairBg) * 0.52 + Math.log1p(leftCtx + rightCtx) * 0.45),
+              2.0 + splitEditExtra,
+              (lh.isHighFreq ? 5.6 : 7.8) + splitEditExtra - Math.min(3.4, Math.log1p(pairBg) * 0.52 + Math.log1p(leftCtx + rightCtx) * 0.45),
             );
             edgesFrom[i].push({
               startSeg: i,
@@ -427,25 +472,26 @@ export function generateCandidateEdges(segments, vocab, { allowRealWord = true, 
 
     const concat = s1.lower + s2.lower;
     if (concat.length > 24) continue;
+    const lwM = leftWordOf(i);
+    const rwM = rightWordOf(i + 1);
 
+    let foundSpaceKeyBridge = false;
     if (vocab.hasWord(concat)) {
-      // Guard against merging "a" + "way" -> "away" when both s1 and s2 are already valid words;
-      // here at least one of (s1, s2) is OOV or a rare non-English fragment ("a t" -> "at", "b ut" -> "but", "form ula" -> "formula")!
       const f = vocab.getFrequency(concat);
       const dom = vocab.isDomainWord(concat) ? 1.15 : 0;
       const hf = vocab.isHighFreq(concat) ? 0.85 : 0;
+      const ctxBg = (lwM ? vocab.getBigramCount(lwM, concat) : 0) + (rwM ? vocab.getBigramCount(concat, rwM) : 0);
       edgesFrom[i].push({
         startSeg: i,
         endSeg: i + 1,
         words: [s1.capitalize ? preserveCase(s1.text, concat) : concat],
         lowerWords: [concat],
         op: 'merge',
-        cost: Math.max(0.15, 2.5 - Math.log10(f + 10) * 0.40 - dom - hf),
+        cost: Math.max(0.15, 2.5 - Math.log10(f + 10) * 0.40 - dom - hf - Math.min(2.0, Math.log1p(ctxBg) * 0.45)),
         editInfo: { dist: 1, kind: 'merge', freq: f, isDomain: vocab.isDomainWord(concat) },
       });
     } else {
       // Check if Space was hit instead of a bottom-row letter (`n, b, v, m, c`) inside a word ("changi g" -> "changing")
-      let foundSpaceKeyBridge = false;
       if (concat.length >= 4) {
         for (const ch of ['n', 'm', 'b', 'v', 'c']) {
           const bridged = `${s1.lower}${ch}${s2.lower}`;
@@ -477,21 +523,26 @@ export function generateCandidateEdges(segments, vocab, { allowRealWord = true, 
           editInfo: { dist: 1, kind: 'merge', freq: vocab.getFrequency(s1.lower), isDomain: vocab.isDomainWord(s1.lower) },
         });
       }
+    }
 
-      if (!foundSpaceKeyBridge && concat.length >= 5) {
-        const hits = vocab.lookup(concat, { maxDist: 1, includePhonetic: false });
-        if (hits.length > 0) {
-          const h = hits[0];
-          edgesFrom[i].push({
-            startSeg: i,
-            endSeg: i + 1,
-            words: [s1.capitalize ? preserveCase(s1.text, h.word) : h.word],
-            lowerWords: [h.word],
-            op: 'merge',
-            cost: Math.max(2.5, 7.2 - Math.log10((h.freq || 0) + 10) * 0.35),
-            editInfo: { ...h, dist: 2, kind: 'merge_edit' },
-          });
-        }
+    // Also allow merge + 1-char edit when a key was missed/substituted while hitting spacebar ("Never mi d" -> "Never mind")
+    if (!foundSpaceKeyBridge && concat.length >= 3 && (s1.isOov || s2.isOov)) {
+      const hits = vocab.lookup(concat, { maxDist: 1, includePhonetic: false });
+      for (const h of hits.slice(0, 3)) {
+        if (h.word === concat) continue;
+        const lBg = lwM ? vocab.getBigramCount(lwM, h.word) : 0;
+        const rBg = rwM ? vocab.getBigramCount(h.word, rwM) : 0;
+        if (vocab.hasWord(concat) && (lBg + rBg) < 5) continue;
+        const ctxBonus = Math.min(3.5, Math.log1p(lBg) * 0.65 + Math.log1p(rBg) * 0.65);
+        edgesFrom[i].push({
+          startSeg: i,
+          endSeg: i + 1,
+          words: [s1.capitalize ? preserveCase(s1.text, h.word) : h.word],
+          lowerWords: [h.word],
+          op: 'merge',
+          cost: Math.max(0.6, 5.8 - Math.log10((h.freq || 0) + 10) * 0.42 - ctxBonus),
+          editInfo: { ...h, dist: 2, kind: 'merge_edit', leftBg: lBg, rightBg: rBg },
+        });
       }
     }
 

@@ -26,7 +26,8 @@ export const VALID_SHORT_ENGLISH_WORDS = new Set([
 
 // Attested casual / UI / font / style tokens frequently typed intentionally in chat interfaces.
 export const ATTESTED_INFORMAL_WORDS = new Set([
-  'thx', 'nvm', 'pls', 'plz', 'ty', 'tbh', 'fyi', 'imo', 'imho', 'ok', 'okay', 'yep', 'nope', 'yup',
+  'thx', 'nvm', 'pls', 'plz', 'ty', 'tbh', 'fyi', 'imo', 'imho', 'ok', 'okay', 'yep', 'nope', 'yup', 'yall',
+  'mr', 'mrs', 'ms', 'dr', 'st', 'jr', 'sr', 'prof', 'inc', 'co', 'corp', 'ltd', 'vs', 'etc',
   'deco', 'para', 'calibri', 'arial', 'helvetica', 'verdana', 'tahoma', 'georgia', 'roboto', 'monospace', 'serif', 'sans',
   'svg', 'png', 'jpg', 'jpeg', 'pdf', 'csv', 'json', 'xml', 'html', 'css', 'api', 'url', 'id', 'ids',
   'xaxis', 'yaxis', 'textbox', 'textboxes', 'treemap', 'heatmap', 'sparkline', 'flowchart', 'wireframe', 'roundtrip',
@@ -272,32 +273,43 @@ export function buildSpellVocab({
     }
   }
 
+  function isDominatedByDictWord(s) {
+    if (/([a-z])\1\1/.test(s)) return true;
+    for (let i = 0; i <= s.length; i++) {
+      if (i < s.length) {
+        const del1 = s.slice(0, i) + s.slice(i + 1);
+        if (wordSet.has(del1) && ((frequencies.get(del1) ?? 0) >= 800 || domainSet.has(del1))) return true;
+      }
+      if (i + 1 < s.length && s[i] !== s[i + 1]) {
+        const tr = s.slice(0, i) + s[i + 1] + s[i] + s.slice(i + 2);
+        if (wordSet.has(tr)) return true;
+      }
+      for (let cc = 97; cc <= 122; cc++) {
+        const ch = String.fromCharCode(cc);
+        const ins1 = s.slice(0, i) + ch + s.slice(i);
+        if (wordSet.has(ins1) && ((frequencies.get(ins1) ?? 0) >= 800 || domainSet.has(ins1))) return true;
+        if (i < s.length && ch !== s[i]) {
+          const sub1 = s.slice(0, i) + ch + s.slice(i + 1);
+          if (wordSet.has(sub1) && (frequencies.get(sub1) ?? 0) >= 2500) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   if (context?.protectedWords) {
     for (const pw of context.protectedWords) {
       const s = normWord(pw);
-      if (!s || wordSet.has(s) || /([a-z])\1\1/.test(s)) continue;
-      // Guard against frequent synthetic typos in raw corpus `protectedWords` (e.g. "cae", "cicle", "baloon", "bloks")
-      let dominatedByDictWord = false;
-      for (let i = 0; i <= s.length && !dominatedByDictWord; i++) {
-        if (i < s.length) {
-          const del1 = s.slice(0, i) + s.slice(i + 1);
-          if (wordSet.has(del1) && ((frequencies.get(del1) ?? 0) >= 800 || domainSet.has(del1))) dominatedByDictWord = true;
-        }
-        if (i + 1 < s.length && s[i] !== s[i + 1]) {
-          const tr = s.slice(0, i) + s[i + 1] + s[i] + s.slice(i + 2);
-          if (wordSet.has(tr)) dominatedByDictWord = true;
-        }
-        for (let cc = 97; cc <= 122 && !dominatedByDictWord; cc++) {
-          const ch = String.fromCharCode(cc);
-          const ins1 = s.slice(0, i) + ch + s.slice(i);
-          if (wordSet.has(ins1) && ((frequencies.get(ins1) ?? 0) >= 800 || domainSet.has(ins1))) dominatedByDictWord = true;
-          if (i < s.length && ch !== s[i]) {
-            const sub1 = s.slice(0, i) + ch + s.slice(i + 1);
-            if (wordSet.has(sub1) && (frequencies.get(sub1) ?? 0) >= 2500) dominatedByDictWord = true;
-          }
-        }
-      }
-      if (!dominatedByDictWord) exactOnlySet.add(s);
+      if (!s || wordSet.has(s)) continue;
+      if (!isDominatedByDictWord(s)) exactOnlySet.add(s);
+    }
+  }
+
+  // Also shield attested colloquial words from OpenSubtitles frequencies (e.g. "gaffer")
+  // absent from SCOWL when they are NOT 1-edit typos of common dictionary words.
+  for (const [w, cnt] of frequencies) {
+    if (cnt >= 350 && w.length >= 5 && /^[a-z]+$/.test(w) && !wordSet.has(w) && !exactOnlySet.has(w) && !misspellingMap.has(w)) {
+      if (!isDominatedByDictWord(w)) exactOnlySet.add(w);
     }
   }
 

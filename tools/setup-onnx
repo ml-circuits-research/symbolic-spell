@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+RUNTIME_DIR=".cache/onnx-runtime"
+mkdir -p "$RUNTIME_DIR"
+npm --prefix "$RUNTIME_DIR" install --no-save @huggingface/transformers
+echo "Optional ONNX runtime installed in $RUNTIME_DIR (zero dependencies added to package.json)."
