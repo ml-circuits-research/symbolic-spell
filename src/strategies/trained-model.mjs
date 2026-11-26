@@ -46,7 +46,7 @@ export const FEATURE_NAMES = [
   'logTrigram',
   'hasSyntacticClash',
   'rawAttestedNotDominated',
-  'symbolicNegCostNorm',
+  'logPairBg',
 ];
 
 function charDice(a, b) {
@@ -66,7 +66,8 @@ function charDice(a, b) {
 }
 
 /**
- * Extract 28 bounded numerical features in [-1, 1] / [0, 1] for a candidate edge in context.
+ * Extract 31 bounded numerical features in [0, 1] for a candidate edge in context
+ * without reading any hand-tuned symbolic `edge.cost`.
  */
 export function extractEdgeFeatures(edge, segments, vocab) {
   const firstSeg = segments[edge.startSeg];
@@ -134,7 +135,7 @@ export function extractEdgeFeatures(edge, segments, vocab) {
     Math.min(1, Math.log1p(tri) / 6),
     info.syntacticClash ? 1 : 0,
     isRawUnk && !info.dominatedByCommonWord && (info.wordCntInCorpus ?? 0) >= 15 ? 1 : 0,
-    Math.max(-1, Math.min(1, (10 - edge.cost) / 10)),
+    isRawUnk ? 0 : Math.min(1, Math.log1p(info.pairBg ?? 0) / 8),
   ];
 }
 

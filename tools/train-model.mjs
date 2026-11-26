@@ -52,6 +52,8 @@ if (trainFiles.length === 0) {
 }
 
 const rawTrainRows = [];
+const trainTargetsSet = new Set();
+const trainWordsSet = new Set();
 let skippedOverlap = 0;
 for (const fn of trainFiles) {
   for (const r of loadSpellDatasetCsv(join(TRAIN_DIR, fn))) {
@@ -60,10 +62,13 @@ for (const fn of trainFiles) {
       continue;
     }
     rawTrainRows.push(r);
+    trainTargetsSet.add(r.correct.trim().toLowerCase());
+    for (const w of r.correct.toLowerCase().match(/[a-z]+/g) ?? []) trainWordsSet.add(w);
   }
 }
 console.log(
-  `Training exclusively on dataset/train/*.csv (${rawTrainRows.length.toLocaleString('en-US')} rows across ${trainFiles.length} CSVs; ` +
+  `Training exclusively on dataset/train/*.csv (${rawTrainRows.length.toLocaleString('en-US')} rows, ` +
+  `${trainTargetsSet.size.toLocaleString('en-US')} distinct sentences, ${trainWordsSet.size.toLocaleString('en-US')} distinct words across ${trainFiles.length} CSVs; ` +
   `verified 0% overlap with ${evalSentences.size.toLocaleString('en-US')} dataset/eval/ strings, skipped=${skippedOverlap}).`,
 );
 
@@ -174,19 +179,25 @@ console.log(`Extracted ${groups.length.toLocaleString('en-US')} listwise candida
 const inDim = FEATURE_NAMES.length;
 const hidDim = 24;
 const model = {
-  version: '1.1.0',
+  version: '2.0.0',
   trainedOn: 'dataset/train/*.csv (0% overlap with dataset/eval/*.csv)',
+  trainFiles,
   architecture: 'mlp-relu-skip-listwise',
+  usesSymbolicCost: false,
+  usesWordEmbeddings: false,
   featureNames: FEATURE_NAMES,
   inDim,
   hidDim,
+  numParams: hidDim * inDim + hidDim + hidDim + 1 + inDim,
+  trainCsvRows: rawTrainRows.length,
+  trainDistinctTargets: trainTargetsSet.size,
+  trainDistinctWords: trainWordsSet.size,
   W1: Array.from({ length: hidDim * inDim }, () => (rng() - 0.5) * 0.25),
   b1: new Array(hidDim).fill(0.05),
   W2: Array.from({ length: hidDim }, () => (rng() - 0.5) * 0.25),
   b2: 0,
   wSkip: new Array(inDim).fill(0),
 };
-model.wSkip[inDim - 1] = 2.0;
 
 function makeAdamState(len) {
   return { m: new Float64Array(len), v: new Float64Array(len) };
@@ -237,14 +248,14 @@ let bestValAcc = -1;
 let bestSnapshot = null;
 let globalStep = 0;
 const batchSize = 64;
-const epochs = 45;
+const epochs = 55;
 
 for (let ep = 1; ep <= epochs; ep++) {
   for (let i = trainGroups.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));
     [trainGroups[i], trainGroups[j]] = [trainGroups[j], trainGroups[i]];
   }
-  const lr = 0.012 * Math.pow(0.96, ep - 1);
+  const lr = 0.015 * Math.pow(0.96, ep - 1);
 
   for (let start = 0; start < trainGroups.length; start += batchSize) {
     const end = Math.min(trainGroups.length, start + batchSize);

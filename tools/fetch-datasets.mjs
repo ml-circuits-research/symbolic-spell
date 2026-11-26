@@ -391,6 +391,7 @@ async function main() {
   await fetchDesktopKeystrokes136m(vocab, mobKeys, 12500);
   await fetchWikipediaAspell(vocab);
   await import('./build-split-datasets.mjs');
+  await import('./fetch-broad-corpora.mjs');
 }
 
 main();

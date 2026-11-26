@@ -166,7 +166,11 @@ export function generateCandidateEdges(segments, vocab, { allowRealWord = true, 
               (!rw || rwProtected || altRight >= 1);
 
             if (passesTwoSided || isUltraRareScrabbleTypo) {
-              const effScore = isUltraRareScrabbleTypo ? Math.max(rwScore, 45) : rwScore;
+              const effScore = isUltraRareScrabbleTypo
+                ? Math.max(rwScore, 45)
+                : seg.lower.length === 2 && passesTwoSided
+                  ? Math.max(rwScore, 30)
+                  : rwScore;
               const outW = seg.capitalize ? preserveCase(seg.text, h.word) : h.word;
               edgesFrom[i].push({
                 startSeg: i,

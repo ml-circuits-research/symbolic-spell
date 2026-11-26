@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -32,24 +33,32 @@ test('damerauLevenshtein & productive morphology shield work accurately', () => 
   assert.equal(isProductiveMorphology('zzzblarg', (w) => base.has(w)), false);
 });
 
-test('all CSV datasets in dataset/train/ and dataset/eval/ parse cleanly with 0% overlap', () => {
-  const trainSet = new Set();
-  for (const name of ['mobile-train.csv', 'desktop-train.csv', 'multiword-and-domain-train.csv']) {
+test('all CSV datasets in dataset/train/ and dataset/eval/ parse cleanly with 0% overlap and broad vocab', () => {
+  const trainTargets = new Set();
+  const trainFiles = readdirSync(join(ROOT, 'dataset', 'train')).filter((f) => f.endsWith('.csv')).sort();
+  assert.ok(trainFiles.length >= 3);
+  for (const name of trainFiles) {
     const rows = loadSpellDatasetCsv(join(ROOT, 'dataset', 'train', name));
     assert.ok(rows.length >= 200, `Expected >= 200 rows in train/${name}, got ${rows.length}`);
     for (const r of rows) {
       assert.ok(r.mistake.length > 0 && r.correct.length > 0);
-      trainSet.add(`${r.mistake.toLowerCase()}\0${r.correct.toLowerCase()}`);
+      trainTargets.add(r.correct.trim().toLowerCase());
     }
   }
-  for (const name of ['formaliser-cases.csv', 'webmeet-utterances.csv', 'multiword-space-sentences.csv', 'mobile-sentences.csv', 'desktop-sentences.csv']) {
+
+  const evalWords = new Set();
+  const evalFiles = readdirSync(join(ROOT, 'dataset', 'eval')).filter((f) => f.endsWith('.csv')).sort();
+  assert.ok(evalFiles.length >= 7);
+  for (const name of evalFiles) {
     const rows = loadSpellDatasetCsv(join(ROOT, 'dataset', 'eval', name));
     assert.ok(rows.length >= 50, `Expected >= 50 rows in eval/${name}, got ${rows.length}`);
     for (const r of rows) {
       assert.ok(r.mistake.length > 0 && r.correct.length > 0);
-      assert.equal(trainSet.has(`${r.mistake.toLowerCase()}\0${r.correct.toLowerCase()}`), false, `Overlap found on ${r.mistake}`);
+      assert.equal(trainTargets.has(r.correct.trim().toLowerCase()), false, `Target overlap found in ${name}: ${r.correct}`);
+      for (const w of r.correct.toLowerCase().match(/[a-z]{3,}/g) ?? []) evalWords.add(w);
     }
   }
+  assert.ok(evalWords.size >= 12000, `Expected >= 12000 distinct English words in eval/, got ${evalWords.size}`);
 });
 
 test('custom pluggable strategies can be registered dynamically', async () => {

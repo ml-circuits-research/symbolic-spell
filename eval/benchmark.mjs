@@ -191,6 +191,35 @@ const totalPool = datasets.reduce((s, d) => s + d.poolSize, 0);
 const totalSampled = datasets.reduce((s, d) => s + d.rows.length, 0);
 const report = { seed, samplePct, totalPool, totalSampled, datasets: filterDatasets, strategies: {} };
 
+const TRAIN_DIR = join(ROOT, 'dataset', 'train');
+
+function computeFolderStats(dir) {
+  let rows = 0;
+  const targets = new Set();
+  const words = new Set();
+  if (!existsSync(dir)) return { rows: 0, distinctTargets: 0, distinctWords: 0, targets };
+  for (const fn of readdirSync(dir).filter((f) => f.endsWith('.csv')).sort()) {
+    for (const r of loadSpellDatasetCsv(join(dir, fn))) {
+      rows++;
+      targets.add(r.correct.trim().toLowerCase());
+      for (const w of r.correct.toLowerCase().match(/[a-z]{3,}/g) ?? []) words.add(w);
+    }
+  }
+  return { rows, distinctTargets: targets.size, distinctWords: words.size, targets };
+}
+
+const trainPoolStats = computeFolderStats(TRAIN_DIR);
+const evalPoolStats = computeFolderStats(DATASET_DIR);
+let targetOverlapCount = 0;
+for (const t of evalPoolStats.targets) if (trainPoolStats.targets.has(t)) targetOverlapCount++;
+
+console.log(
+  `### Transparenta Date (0% suprapunere train vs eval)\n` +
+  `- dataset/train/: ${trainPoolStats.rows.toLocaleString('en-US')} randuri | ${trainPoolStats.distinctTargets.toLocaleString('en-US')} tinte distincte | ${trainPoolStats.distinctWords.toLocaleString('en-US')} cuvinte englezesti (3+ litere)\n` +
+  `- dataset/eval/ : ${evalPoolStats.rows.toLocaleString('en-US')} randuri | ${evalPoolStats.distinctTargets.toLocaleString('en-US')} tinte distincte | ${evalPoolStats.distinctWords.toLocaleString('en-US')} cuvinte englezesti (3+ litere)\n` +
+  `- Suprapunere exacta de propozitii-tinta: ${targetOverlapCount}\n`,
+);
+
 console.log(
   `Benchmark symbolic-spell | seed=${seed} (fresh random draw; reproduce with --seed ${seed}, or run 100% with --all)\n` +
   `Sampled ${totalSampled.toLocaleString('en-US')} / ${totalPool.toLocaleString('en-US')} unseen examples across ${datasets.length} CSV files (shared identically across all strategies)\n`,
@@ -332,7 +361,19 @@ if (report.strategies['pretrained-onnx'] && report.strategies.hybrid) {
   }
 }
 
-if (report.strategies.hybrid || filterStrategies.length >= 1) {
+if (report.strategies.hybrid && report.strategies['world-symspell'] && report.strategies['trained-model']) {
+  console.log('\n### 2. Detaliu pe Dataset (simbolic vs neural pur vs hibrid)');
+  console.log('| Dataset CSV | Esantion / Total | world-symspell | trained-model | hybrid |');
+  console.log('|---|---:|---:|---:|---:|');
+  for (const ds of datasets) {
+    const ws = report.strategies['world-symspell'].byDataset[ds.name];
+    const tm = report.strategies['trained-model'].byDataset[ds.name];
+    const hy = report.strategies.hybrid.byDataset[ds.name];
+    console.log(
+      `| ${ds.name} | ${hy.sampledRows.toLocaleString('en-US')} / ${hy.poolSize.toLocaleString('en-US')} | ${ws.exactPct.toFixed(1)}% | ${tm.exactPct.toFixed(1)}% | **${hy.exactPct.toFixed(1)}%** |`,
+    );
+  }
+} else if (filterStrategies.length >= 1) {
   const primary = report.strategies.hybrid ? 'hybrid' : filterStrategies[0];
   const baseline = report.strategies.naive ? 'naive' : filterStrategies[filterStrategies.length - 1];
   console.log(`\n### 2. Detaliu pe Dataset (${primary} vs ${baseline})`);
@@ -346,7 +387,7 @@ if (report.strategies.hybrid || filterStrategies.length >= 1) {
     );
   }
 }
-console.log('');
+console.log('Nota: mobile/desktop/birkbeck/github/norvig-wiki/webmeet sunt greseli umane reale; broad-english-sentences & multiword-space-sentences sunt proza reala cu zgomot realist de tastatura/spatii.\n');
 
 // Legend: what each strategy is and which ones use a TRAINED or PRETRAINED model
 const modelPath = join(ROOT, 'models', 'char-ctx-reranker.json');
@@ -354,19 +395,19 @@ let modelInfo = 'model lipsa (ruleaza: npm run train)';
 if (existsSync(modelPath)) {
   const m = JSON.parse(readFileSync(modelPath, 'utf8'));
   const kb = (readFileSync(modelPath).length / 1024).toFixed(1);
-  modelInfo = `MLP mic (${m.inDim} trasaturi -> ${m.hidDim} neuroni -> 1 scor), ${kb} KB, antrenat DE LA ZERO de noi ` +
-    `pe ${m.trainedOn ?? 'dataset/train/*.csv'} (${m.trainGroups ?? '?'} grupuri train / ${m.valGroups ?? '?'} validare, acuratete validare ${m.valAcc ? (m.valAcc * 100).toFixed(1) + '%' : '?'})`;
+  modelInfo = `MLP (${m.inDim} trasaturi brute -> ${m.hidDim} neuroni -> 1 scor, ${m.numParams ?? '?'} parametri, 0 word embeddings, 0 costuri simbolice la intrare), ${kb} KB, ` +
+    `antrenat de la zero pe ${m.trainCsvRows ?? '?'} randuri din dataset/train/*.csv (${m.trainGroups ?? '?'} grupuri train / ${m.valGroups ?? '?'} validare, acuratete validare ${m.valAcc ? (m.valAcc * 100).toFixed(1) + '%' : '?'})`;
 }
 console.log('### Legenda strategii');
-console.log('Un singur model mic antrenat de noi (models/char-ctx-reranker.json) + optional un model Transformer pre-antrenat extern (pretrained-onnx).');
+console.log('Un singur model mic antrenat de la zero de noi (models/char-ctx-reranker.json) + optional un model Transformer pre-antrenat extern (pretrained-onnx).');
 console.log('| Strategie | Ce este | Model antrenat / pre-antrenat? |');
 console.log('|---|---|---|');
 console.log('| naive | Norvig clasic: distanta de editare + frecventa cuvintelor, cuvant cu cuvant | NU (doar dictionar + frecvente) |');
-console.log('| world-symspell | Retea de candidati (edit/split/merge/spatiu mutat/[) + sop-knowledge-worlds + bigrame | NU (reguli + statistici) |');
+console.log('| world-symspell | Reguli + costuri simbolice scrise manual + @sop-knowledge-worlds + bigrame | NU (100% reguli + statistici) |');
 console.log('| prolog | Aceeasi idee, generare candidati in SWI-Prolog | NU |');
 console.log('| z3 | Alegerea combinatiei optime de corecturi cu solverul Z3 (MaxSMT) | NU |');
-console.log(`| trained-model | Candidatii din world-symspell, ordonati DOAR de modelul nostru antrenat | DA (antrenat de la zero): ${modelInfo} |`);
-console.log('| hybrid | Scor combinat: 45% costuri simbolice + 55% modelul nostru antrenat (acelasi model) | DA (acelasi model antrenat de noi) |');
+console.log(`| trained-model | Candidații generati de latice, ordonati 100% DOAR de MLP-ul antrenat (FARA costurile world-symspell) | DA (antrenat de la zero): ${modelInfo} |`);
+console.log('| hybrid | Ensemble real: 45% cost simbolic world-symspell + 55% scor MLP independent (trained-model) | DA (combinatie simbolic + MLP) |');
 if (filterStrategies.includes('pretrained-onnx')) {
   console.log(`| pretrained-onnx | Transformer Seq2Seq ONNX INT8 local (${DEFAULT_ONNX_MODEL}) | DA (PRE-ANTRENAT extern, FARA fine-tuning) |`);
 } else {
