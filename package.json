@@ -1,0 +1,30 @@
+{
+  "name": "symbolic-spell",
+  "version": "0.1.0",
+  "description": "Multi-strategy symbolic, neuro-symbolic, and statistical spellchecker for SOP Lang pipelines (Naive, World-SymSpell, Prolog, Z3 MaxSMT, Trained Reranker, Hybrid)",
+  "type": "module",
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./vocab": "./src/vocab.mjs",
+    "./kb-vocab": "./src/kb-vocab.mjs",
+    "./distance": "./src/distance.mjs",
+    "./align": "./src/align.mjs",
+    "./csv": "./src/csv.mjs"
+  },
+  "bin": {
+    "symbolic-spell": "./bin/spell.mjs"
+  },
+  "scripts": {
+    "setup": "bash tools/setup",
+    "fetch-datasets": "node tools/fetch-datasets.mjs",
+    "train": "node tools/train-model.mjs",
+    "test": "node --test test/*.test.mjs",
+    "bench": "node eval/benchmark.mjs",
+    "spell": "node bin/spell.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}
