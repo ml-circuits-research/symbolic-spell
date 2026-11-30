@@ -121,6 +121,9 @@ test('hybrid & world-symspell strategies solve all 6 pipeline noise types + Hard
       ['unletter the old sign before relabeling it', 'unletter the old sign before relabeling it'],
       ['retint part Intro 2 to Second and drop the height to 400', 'retint part Intro 2 to Second and drop the height to 400'],
       ['freshen the haeding at Intro, name Mian, level 2, justify', 'freshen the heading at Intro, name Mian, level 2, justify'],
+      ['waht do pengiuns eat on Mras?', 'what do penguins eat on Mars?'],
+      ['tell me abotu venuss and Venuss', 'tell me about venus and Venus'],
+      ['wich countries boder Rmania and wich are landlokced?', 'which countries border Romania and which are landlocked?'],
     ];
 
     for (const [raw, expected] of cases) {

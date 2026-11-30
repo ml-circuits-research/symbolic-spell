@@ -181,6 +181,7 @@ export function loadSopWorldLexicon({
     : knowledgeDir;
 
   const domainWords = new Set();
+  const properDomainWords = new Set();
   const highFreqWords = new Set();
   const phrases = new Set();
   const exactOnlyWords = new Set();
@@ -215,6 +216,14 @@ export function loadSopWorldLexicon({
     const vk = JSON.parse(readFileSync(vocabKindsPath, 'utf8'));
     for (const [entry, kindsObj] of Object.entries(vk)) {
       const kinds = Object.keys(kindsObj);
+      const isCoreGeoOrSpaceProper = kinds.some(
+        (k) => k === 'k.space.body' || k === 'k.geo.country' || k === 'k.geo.continent',
+      );
+      const normEntry = normWord(entry);
+      if (isCoreGeoOrSpaceProper && /^[a-z]{4,}$/.test(normEntry)) {
+        addPhraseOrWord(normEntry);
+        properDomainWords.add(normEntry);
+      }
       const isProperEntityOnly = kinds.every(
         (k) => k.startsWith('k.people.given_name') || k.startsWith('k.named') || k.startsWith('k.geo.'),
       );
@@ -428,6 +437,7 @@ export function loadSopWorldLexicon({
 
   const out = {
     domainWords,
+    properDomainWords,
     highFreqWords,
     phrases,
     exactOnlyWords,
@@ -471,6 +481,7 @@ export function buildWorldVocab({
   return buildSpellVocab({
     words,
     domainWords: kbLex.domainWords,
+    properDomainWords: kbLex.properDomainWords,
     highFreqWords: kbLex.highFreqWords,
     phrases: kbLex.phrases,
     exactOnlyWords,

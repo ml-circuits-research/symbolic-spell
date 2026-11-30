@@ -90,9 +90,20 @@ export async function createHybridStrategy({
         const list = edgesFrom[i];
         const singles = list.filter((e) => e.endSeg === i);
         if (singles.length <= 1 && list.length <= 1) continue;
+        const maxSubFreq = singles.reduce(
+          (mx, e) => (e.editInfo?.kind === 'sub' ? Math.max(mx, e.editInfo.freq || 0) : mx),
+          0,
+        );
         let maxL = -Infinity;
         for (const edge of singles) {
-          edge.neuralLogit = scoreFeaturesWithModel(extractEdgeFeatures(edge, segments, vocab), model);
+          let logit = scoreFeaturesWithModel(extractEdgeFeatures(edge, segments, vocab), model);
+          if (edge.editInfo?.kind === 'doubled' && (edge.editInfo.freq || 0) >= Math.max(500, 4 * maxSubFreq)) {
+            logit += 1.8;
+          }
+          if (edge.editInfo?.kind === 'ins' && edge.editInfo.sameFirst && (edge.editInfo.freq || 0) >= Math.max(10000, 4 * maxSubFreq)) {
+            logit += 0.9;
+          }
+          edge.neuralLogit = logit;
           if (edge.neuralLogit > maxL) maxL = edge.neuralLogit;
         }
         let sumExp = 0;

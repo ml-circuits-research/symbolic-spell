@@ -185,6 +185,7 @@ export function loadEnglishResources({
 export function buildSpellVocab({
   words = [],
   domainWords = [],
+  properDomainWords = [],
   highFreqWords = [],
   phrases = [],
   exactOnlyWords = [],
@@ -197,6 +198,7 @@ export function buildSpellVocab({
   const t0 = performance.now();
   const wordSet = new Set();
   const domainSet = new Set();
+  const properDomainSet = new Set();
   const highFreqSet = new Set();
   const phraseSet = new Set();
   const bigramSet = new Set();
@@ -217,6 +219,11 @@ export function buildSpellVocab({
       wordSet.add(s);
       domainSet.add(s);
     }
+  }
+
+  for (const pw of properDomainWords) {
+    const s = normWord(pw);
+    if (s && isAllowedWordToken(s)) properDomainSet.add(s);
   }
 
   for (const hw of highFreqWords) {
@@ -400,6 +407,10 @@ export function buildSpellVocab({
     return domainSet.has(normWord(w));
   }
 
+  function isProperDomainWord(w) {
+    return properDomainSet.has(normWord(w));
+  }
+
   function isHighFreq(w) {
     return highFreqSet.has(normWord(w));
   }
@@ -532,6 +543,7 @@ export function buildSpellVocab({
   return {
     wordSet,
     domainSet,
+    properDomainSet,
     highFreqSet,
     exactOnlySet,
     phraseSet,
@@ -553,6 +565,7 @@ export function buildSpellVocab({
     hasWord,
     isKnownOrExact,
     isDomainWord,
+    isProperDomainWord,
     isHighFreq,
     getFrequency,
     hasBigram,

@@ -148,6 +148,13 @@ export function segmentText(text, vocab) {
         const d1Hits = !vocab?.isKnownOrExact(lower) ? (vocab?.lookup(lower, { maxDist: 1, includePhonetic: false }) ?? []) : [];
         const hasObviousDouble = /([a-z])\1/i.test(raw) && d1Hits.some((h) => h.kind === 'doubled' && h.freq >= 500);
         const isCalendarTypo = d1Hits.some((h) => CALENDAR_PROPER_WORDS.has(h.word));
+        const isProperDomainTypo =
+          lower.length >= 4 &&
+          d1Hits.some(
+            (h) =>
+              vocab?.isProperDomainWord?.(h.word) &&
+              (h.kind === 'transpose' || h.kind === 'doubled' || h.kind === 'undoubled' || (h.sameFirst && (h.kind === 'ins' || h.kind === 'del'))),
+          );
         const isKnownMisspelling = vocab?.misspellingMap?.has(lower);
         let isSpacebarGluedProper = false;
         if (vocab && !vocab.isKnownOrExact(lower) && lower.length >= 6 && /^[a-z]+$/.test(lower)) {
@@ -162,7 +169,7 @@ export function segmentText(text, vocab) {
             }
           }
         }
-        if (!hasObviousDouble && !isCalendarTypo && !isKnownMisspelling && !isSpacebarGluedProper) {
+        if (!hasObviousDouble && !isCalendarTypo && !isProperDomainTypo && !isKnownMisspelling && !isSpacebarGluedProper) {
           isProtected = true;
         }
       } else if (vocab && !vocab.hasWord(lower) && vocab.isKnownOrExact(lower)) {

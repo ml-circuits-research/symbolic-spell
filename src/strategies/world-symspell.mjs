@@ -242,6 +242,7 @@ export function generateCandidateEdges(segments, vocab, { allowRealWord = true, 
           else if (h.kind === 'doubled' || h.kind === 'undoubled') baseCost = 3.8;
           else if (h.keyAdj) baseCost = 4.9;
           else if (h.vowelSwap) baseCost = 5.1;
+          else if (h.kind === 'ins' && h.sameFirst && h.freq >= 10000) baseCost = 4.9;
           else if (h.kind === 'ins' || h.kind === 'del') baseCost = 5.5;
           else baseCost = q.length <= 3 ? 7.8 : 6.4;
         } else {
