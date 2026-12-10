@@ -32,6 +32,44 @@ console.log(res.cleanText);
 await spell.close();
 ```
 
+### Browser build
+
+Build the standalone ES module and its ZIP archive from the Node dictionary
+cache and SOP knowledge worlds. Use a sibling `sop-knowledge-worlds` checkout
+or point `SOP_KNOWLEDGE` at the checkout. The build also accepts
+`--knowledge-dir`, `--resources-dir` and `--out-dir` after `--`.
+
+```bash
+npm ci
+npm run setup
+npm run build:browser
+```
+
+Serve `dist/browser/symbolic-spell.mjs` and `dist/browser/spell-assets.zip`
+together over HTTP. The module fetches its sibling ZIP by default. To host the
+archive elsewhere, pass a URL as `assets`.
+
+```js
+import { createSpellChecker, loadSpellAssets } from './symbolic-spell.mjs';
+
+const assets = await loadSpellAssets(new URL('./spell-assets.zip', import.meta.url));
+const spell = await createSpellChecker({ strategy: 'hybrid', assets });
+const result = await spell.check('the losing months should stando ut', { topK: 2 });
+console.log(result.cleanText, result.corrections, result.alternatives);
+await spell.close();
+```
+
+Use `listStrategies()` to discover the four portable strategies
+(`hybrid`, `world-symspell`, `trained-model`, `naive`). The browser checker
+returns the same corrections, original-text token offsets and alternatives as
+its Node counterpart when built with the same resources. It also exports the
+alignment and SOP re-grounding helpers. Build-time assets include the learned
+reranker, English dictionary and frequencies, SOP vocabulary and typo rules,
+and available bigram and local context files. Any active `SOP_WORLDS` overlays
+are folded into the built vocabulary. Initialise and reuse a checker for
+multiple messages. The module runs on the page or in a module worker and
+continues to check locally once the archive has loaded.
+
 ### CLI
 
 ```bash

@@ -23,10 +23,15 @@
     "test": "node --test test/*.test.mjs",
     "bench": "node eval/benchmark.mjs",
     "bench:external": "node eval/external-benchmarks.mjs",
-    "spell": "node bin/spell.mjs"
+    "spell": "node bin/spell.mjs",
+    "build:browser": "node tools/build-browser.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "fflate": "0.8.4"
+  }
 }
