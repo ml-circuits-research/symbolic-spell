@@ -5,7 +5,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildSpellVocab, loadEnglishResources, normWord, VALID_SHORT_ENGLISH_WORDS } from './vocab.mjs';
+import { loadEnglishResources, normWord, VALID_SHORT_ENGLISH_WORDS } from './vocab.mjs';
+import { buildWorldVocabFromResources } from './world-vocab-core.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_KNOWLEDGE_DIR = resolve(
@@ -465,29 +466,5 @@ export function buildWorldVocab({
   const kbLex = loadSopWorldLexicon({ knowledgeDir, overlayPaths });
   const eng = loadEnglishResources({ dictPath, freqPath, contextPath });
 
-  const words = new Set(kbLex.domainWords);
-  if (includeEnglishDict) {
-    for (const w of eng.lowercaseWords) words.add(w);
-  }
-  for (const ew of extraWords) words.add(normWord(ew));
-
-  const exactOnlyWords = new Set(kbLex.exactOnlyWords);
-  if (includeEnglishDict) {
-    for (const tw of eng.titleOnlyWords) {
-      if (!words.has(tw)) exactOnlyWords.add(tw);
-    }
-  }
-
-  return buildSpellVocab({
-    words,
-    domainWords: kbLex.domainWords,
-    properDomainWords: kbLex.properDomainWords,
-    highFreqWords: kbLex.highFreqWords,
-    phrases: kbLex.phrases,
-    exactOnlyWords,
-    knownMisspellings: kbLex.knownMisspellings,
-    frequencies: eng.frequencies,
-    generalBigrams: useContext ? eng.generalBigrams : new Map(),
-    context: useContext ? eng.context : null,
-  });
+  return buildWorldVocabFromResources(kbLex, eng, { includeEnglishDict, useContext, extraWords });
 }
