@@ -5,7 +5,7 @@
 const TZ_PATH_RE = /^[A-Z][A-Za-z_]+\/[A-Za-z_]+(?:\/[A-Za-z_]+)?$/;
 const TZ_ABBR_RE = /^(?:UTC|GMT|EST|EDT|CST|CDT|MST|MDT|PST|PDT|CET|CEST|EET|EEST|BST|IST|JST)$/;
 const CODE_RE = /^[$@]?(?:[a-zA-Z]{1,2}\d+|\d+[a-zA-Z]{1,2}|[A-Za-z]+\d+[A-Za-z0-9]*)$/;
-const NAME_INTRO_WORDS = new Set(['called', 'named', 'titled', 'labelled', 'labeled', 'name', 'id']);
+const NAME_INTRO_WORDS = new Set(['called', 'named', 'titled', 'labelled', 'labeled', 'renamed', 'name', 'id']);
 const CALENDAR_PROPER_WORDS = new Set([
   'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august',
   'september', 'october', 'november', 'december',
@@ -228,12 +228,32 @@ export function segmentText(text, vocab) {
     }
   }
 
-  // Second pass: protect sentence-initial FirstName when immediately followed by a capitalized LastName ("Zack Crockett"),
-  // unless the OOV token cleanly splits into two common dictionary words ("Seeclient Help" -> "See client Help")!
-  for (let i = 0; i + 1 < segments.length; i++) {
+  // Second pass: protect sentence-initial proper nouns:
+  //   (a) when repeated verbatim mid-sentence (e.g. "Socrate is a man... Is Socrate a mortal?"), OR
+  //   (b) when immediately followed by a capitalized LastName ("Zack Crockett"),
+  // unless the OOV token cleanly splits into two common dictionary words ("Seeclient Help" -> "See client Help").
+  for (let i = 0; i < segments.length; i++) {
     const cur = segments[i];
+    if (
+      cur.atSentenceStart &&
+      cur.isWord &&
+      !cur.protected &&
+      !cur.inVocab &&
+      !cur.shiftHoldTypo &&
+      /^[A-Z][a-z]{2,}$/.test(cur.text) &&
+      !vocab?.misspellingMap?.has(cur.lower)
+    ) {
+      const repeatsMidSentence = segments.some((other, j) => j !== i && other.isWord && !other.atSentenceStart && other.text === cur.text);
+      if (repeatsMidSentence) {
+        cur.protected = true;
+        cur.isOov = false;
+        cur.capitalize = false;
+        continue;
+      }
+    }
     const nxt = segments[i + 1];
     if (
+      nxt &&
       cur.atSentenceStart &&
       cur.isWord &&
       !cur.protected &&
